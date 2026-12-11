@@ -87,6 +87,33 @@ describe("secrets stay on the server", () => {
   });
 });
 
+describe("response headers", () => {
+  it("sends the security headers on every route", async () => {
+    const { default: config } = await import("../../next.config");
+    const groups = await config.headers!();
+    expect(groups.map((g) => g.source)).toContain("/:path*");
+    const headers = Object.fromEntries(
+      groups.flatMap((g) => g.headers.map((h) => [h.key, h.value] as const)),
+    );
+    expect(headers).toMatchObject({
+      "X-Frame-Options": "DENY",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+    });
+    // HSTS: at least a year, and scoped to this host so a future custom
+    // domain's other subdomains are not forced onto HTTPS by accident.
+    const hsts = headers["Strict-Transport-Security"]!;
+    expect(Number(/max-age=(\d+)/.exec(hsts)?.[1])).toBeGreaterThanOrEqual(31536000);
+    expect(hsts).not.toContain("includeSubDomains");
+    expect(hsts).not.toContain("preload");
+  });
+
+  it("does not advertise the framework", async () => {
+    const { default: config } = await import("../../next.config");
+    expect(config.poweredByHeader).toBe(false);
+  });
+});
+
 describe("proxy matcher", () => {
   // Reads the shipped string so the test fails if the matcher is narrowed again.
   const source = read(path.join(root, "src/proxy.ts"));
